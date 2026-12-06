@@ -8,7 +8,7 @@
 
     NL.CONFIG = {
         APP_NAME: 'Light Smart TV',
-        APP_VERSION: '1.0.0',
+        APP_VERSION: '1.2.0',
         PLATFORM: 'tizen-3.0',
 
         // Official Nuvio Backend settings (from NuvioTVSmart local.properties)
@@ -29,12 +29,19 @@
         OSD_AUTO_HIDE_MS: 5200,
         ZAP_DEBOUNCE_MS: 110,
         NUMBER_ZAP_COMMIT_MS: 1200,
-        STREAM_RECONNECT_DELAY_MS: 2500,
-        STREAM_MAX_RETRIES: 3,
+        STREAM_RECONNECT_DELAY_MS: 2000,
+        STREAM_MAX_RETRIES: 5,
 
-        // Tizen 3.0 AVPlay live-streaming tuning
-        AVPLAY_BUFFER_PLAY_SEC: 2,
-        AVPLAY_BUFFER_RESUME_SEC: 3,
+        // Tizen 3.0 AVPlay live-streaming stability tuning
+        // 4s/6s prevents 1-second play -> rebuffer loops on 4-6s HLS/TS segments
+        AVPLAY_BUFFER_PLAY_SEC: 4,
+        AVPLAY_BUFFER_RESUME_SEC: 6,
+        AVPLAY_BUFFER_SAFE_PLAY_SEC: 6,
+        AVPLAY_BUFFER_SAFE_RESUME_SEC: 10,
+        AVPLAY_BUFFER_TIMEOUT_SEC: 15,
+        AVPLAY_PREPARE_WATCHDOG_MS: 13000,
+        AVPLAY_BUFFER_WATCHDOG_MS: 16000,
+        AVPLAY_STALL_WATCHDOG_MS: 14000,
 
         // Storage keys
         KEYS: {

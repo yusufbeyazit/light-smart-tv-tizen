@@ -1,6 +1,10 @@
 /* ==========================================================================
-   Nuvio Live - Samsung Tizen 3.0 Hardware AVPlay Engine + HTML5 Fallback
-   Optimized for instant Live TV zapping, HLS/MPEG-TS, custom headers, tracks
+   Light Smart TV - Samsung Tizen 3.0 Hardware AVPlay Engine + HTML5 Fallback
+   v1.2.0 Stability Overhaul:
+   - Balanced 4s/6s live buffer (auto-escalates to 6s/10s on choppy streams)
+   - Removed STARTBITRATE=LOWEST (prevented Tizen 3.0 ABR stall loops)
+   - Added session token guard + prepare/buffer/frozen-frame watchdogs
+   - Removed synchronous avplay.getDuration() IPC spam inside oncurrentplaytime
    ========================================================================== */
 (function (global) {
     'use strict';
@@ -16,7 +20,14 @@
     var retryCount = 0;
     var zapTimer = null;
     var retryTimer = null;
+    var prepareWatchdog = null;
+    var bufferWatchdog = null;
+    var stallWatchdog = null;
     var activeResolveReq = null;
+    var playToken = 0;
+    var safeBufferMode = false;
+    var rebufferTimestamps = [];
+    var lastPlayTimeMs = -1;
     var aspectMode = 'letterbox';
     var listeners = [];
     var audioTracks = [];
@@ -44,6 +55,70 @@
             streamIndex: currentStreamIdx,
             streamCount: currentStreams.length
         });
+    }
+
+    function clearWatchdogs() {
+        if (prepareWatchdog) { clearTimeout(prepareWatchdog); prepareWatchdog = null; }
+        if (bufferWatchdog) { clearTimeout(bufferWatchdog); bufferWatchdog = null; }
+        if (stallWatchdog) { clearTimeout(stallWatchdog); stallWatchdog = null; }
+    }
+
+    function armPrepareWatchdog(token) {
+        if (prepareWatchdog) clearTimeout(prepareWatchdog);
+        prepareWatchdog = setTimeout(function () {
+            prepareWatchdog = null;
+            if (token !== playToken || !currentChannel) return;
+            handleStreamFailure('Yayin baglantisi zaman asimina ugradi, yeniden deneniyor...', token);
+        }, NL.CONFIG.AVPLAY_PREPARE_WATCHDOG_MS || 13000);
+    }
+
+    function armBufferWatchdog(token) {
+        if (bufferWatchdog) clearTimeout(bufferWatchdog);
+        bufferWatchdog = setTimeout(function () {
+            bufferWatchdog = null;
+            if (token !== playToken || !currentChannel) return;
+            if (playState === 'buffering' || playState === 'loading') {
+                safeBufferMode = true;
+                handleStreamFailure('Arabellek takildi, akis yenileniyor...', token);
+            }
+        }, NL.CONFIG.AVPLAY_BUFFER_WATCHDOG_MS || 16000);
+    }
+
+    function armStallWatchdog(token) {
+        if (stallWatchdog) clearTimeout(stallWatchdog);
+        stallWatchdog = setTimeout(function () {
+            stallWatchdog = null;
+            if (token !== playToken || !currentChannel || playState !== 'playing') return;
+            // Stream stayed in 'playing' state with zero frame progression
+            safeBufferMode = true;
+            handleStreamFailure('Yayin dondu, yeniden baglaniliyor...', token);
+        }, NL.CONFIG.AVPLAY_STALL_WATCHDOG_MS || 14000);
+    }
+
+    function recordRebuffer(token) {
+        var now = NL.util.now();
+        rebufferTimestamps.push(now);
+        // Keep rebuffer events from the last 45 seconds
+        var recent = [];
+        for (var i = 0; i < rebufferTimestamps.length; i++) {
+            if ((now - rebufferTimestamps[i]) <= 45000) recent.push(rebufferTimestamps[i]);
+        }
+        rebufferTimestamps = recent;
+
+        // If the stream rebuffers 3+ times within 45s on standard buffer, escalate to safe 6s/10s buffer
+        if (!safeBufferMode && rebufferTimestamps.length >= 3) {
+            safeBufferMode = true;
+            rebufferTimestamps = [];
+            retryCount = 0;
+            setState('buffering', 'Akis kararli tampona aliniyor...');
+            clearWatchdogs();
+            retryTimer = setTimeout(function () {
+                if (token !== playToken) return;
+                openCurrentStream(false);
+            }, 250);
+            return true;
+        }
+        return false;
     }
 
     function init() {
@@ -89,11 +164,12 @@
             emit('time', { currentMs: currentTimeMs, durationMs: durationMs });
         });
         videoEl.addEventListener('error', function () {
-            handleStreamFailure('Yayin acilamadi (Tarayici onizlemesi HLS/MPEG-TS desteklemeyebilir; TV\'de AVPlay ile calisir)');
+            handleStreamFailure('Yayin acilamadi (Tarayici onizlemesi HLS/MPEG-TS desteklemeyebilir; TV\'de AVPlay ile calisir)', playToken);
         });
     }
 
     function clearTimers() {
+        clearWatchdogs();
         if (zapTimer) { clearTimeout(zapTimer); zapTimer = null; }
         if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
         if (seekDebounceTimer) { clearTimeout(seekDebounceTimer); seekDebounceTimer = null; }
@@ -124,19 +200,25 @@
         }
     }
 
-    function applyAspectRatio(mode) {
-        aspectMode = mode || 'letterbox';
-        NL.storage.setPrefs({ aspectMode: aspectMode });
+    // Pure display-mode apply without writing to localStorage on every channel open
+    function applyDisplayMethodOnly(mode) {
+        var m = mode || aspectMode || 'letterbox';
         if (useAvPlay) {
             try {
                 var method = 'PLAYER_DISPLAY_MODE_LETTER_BOX';
-                if (aspectMode === 'fill') method = 'PLAYER_DISPLAY_MODE_FULL_SCREEN';
-                else if (aspectMode === 'original') method = 'PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO';
+                if (m === 'fill') method = 'PLAYER_DISPLAY_MODE_FULL_SCREEN';
+                else if (m === 'original') method = 'PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO';
                 global.webapis.avplay.setDisplayMethod(method);
             } catch (e) {}
         } else if (videoEl) {
-            videoEl.style.objectFit = aspectMode === 'fill' ? 'cover' : 'contain';
+            videoEl.style.objectFit = m === 'fill' ? 'cover' : 'contain';
         }
+    }
+
+    function applyAspectRatio(mode) {
+        aspectMode = mode || 'letterbox';
+        NL.storage.setPrefs({ aspectMode: aspectMode });
+        applyDisplayMethodOnly(aspectMode);
         emit('aspect', { mode: aspectMode });
     }
 
@@ -150,17 +232,26 @@
 
     function playChannel(channel, streamIndex, options) {
         if (!channel) return;
+        playToken++;
         clearTimers();
         var opts = options || {};
         currentChannel = channel;
         currentStreams = (channel.streams || []).slice();
         currentStreamIdx = streamIndex || 0;
         retryCount = 0;
+        safeBufferMode = false;
+        rebufferTimestamps = [];
+        lastPlayTimeMs = -1;
+        currentTimeMs = 0;
+        durationMs = 0;
 
         NL.store.recordRecent(channel.id);
         setState('loading', 'Kanala baglaniliyor...');
 
+        var launchToken = playToken;
+
         function beginLaunch() {
+            if (launchToken !== playToken) return;
             // Free hardware decoder immediately so it tears down in parallel with any addon fetch
             stopHardware();
 
@@ -174,7 +265,7 @@
                     NL.store.getAllAddons(),
                     function onAllDone(err, allResolved) {
                         activeResolveReq = null;
-                        if (currentChannel !== channel) return;
+                        if (launchToken !== playToken || currentChannel !== channel) return;
                         if (allResolved && allResolved.length > 0) {
                             channel.streams = allResolved.slice();
                             currentStreams = allResolved.slice();
@@ -183,7 +274,6 @@
                                 currentStreamIdx = Math.min(currentStreamIdx, currentStreams.length - 1);
                                 openCurrentStream(true);
                             } else {
-                                // Silently refresh OSD stream count with newly arrived backup streams
                                 setState(playState, '');
                             }
                         } else if (!startedPlayback) {
@@ -191,7 +281,7 @@
                         }
                     },
                     function onFirstStream(firstBatch) {
-                        if (currentChannel !== channel || startedPlayback) return;
+                        if (launchToken !== playToken || currentChannel !== channel || startedPlayback) return;
                         startedPlayback = true;
                         channel.streams = firstBatch.slice();
                         currentStreams = firstBatch.slice();
@@ -204,7 +294,7 @@
             }
         }
 
-        // Only debounce rapid CH+/CH- zapping; direct clicks start with 0ms delay!
+        // Only debounce rapid CH+/CH- zapping; direct clicks start with 0ms delay
         if (opts.debounce) {
             zapTimer = setTimeout(function () {
                 zapTimer = null;
@@ -217,9 +307,12 @@
 
     function switchStream(index) {
         if (!currentStreams || index < 0 || index >= currentStreams.length) return;
+        playToken++;
         clearTimers();
         currentStreamIdx = index;
         retryCount = 0;
+        safeBufferMode = false;
+        rebufferTimestamps = [];
         openCurrentStream(false);
     }
 
@@ -229,38 +322,49 @@
             setState('error', 'Gecerli yayin baglantisi yok');
             return;
         }
+        clearWatchdogs();
+        var token = ++playToken;
+        lastPlayTimeMs = -1;
+        currentTimeMs = 0;
+        durationMs = 0;
+
         setState('loading', (st.source || 'Yayin') + ' baglaniliyor...');
         if (!alreadyStopped) {
             stopHardware();
         }
 
         if (useAvPlay) {
-            openWithAvPlay(st);
+            openWithAvPlay(st, token);
         } else {
             openWithHtml5(st);
         }
     }
 
-    function openWithAvPlay(stream) {
+    function openWithAvPlay(stream, token) {
         var avplay = global.webapis.avplay;
         try {
             avplay.open(stream.url);
             avplay.setDisplayRect(0, 0, 1920, 1080);
-            applyAspectRatio(aspectMode);
+            applyDisplayMethodOnly(aspectMode);
 
-            // Fast Live TV zapping buffer params
+            // Balanced Tizen 3.0 live buffer (auto-escalates to 6s/10s if choppy)
+            var playBuf = safeBufferMode
+                ? (NL.CONFIG.AVPLAY_BUFFER_SAFE_PLAY_SEC || 6)
+                : (NL.CONFIG.AVPLAY_BUFFER_PLAY_SEC || 4);
+            var resumeBuf = safeBufferMode
+                ? (NL.CONFIG.AVPLAY_BUFFER_SAFE_RESUME_SEC || 10)
+                : (NL.CONFIG.AVPLAY_BUFFER_RESUME_SEC || 6);
+
             try {
-                avplay.setBufferingParam('PLAYER_BUFFER_FOR_PLAY', 'PLAYER_BUFFER_SIZE_IN_SECOND', NL.CONFIG.AVPLAY_BUFFER_PLAY_SEC);
-                avplay.setBufferingParam('PLAYER_BUFFER_FOR_RESUME', 'PLAYER_BUFFER_SIZE_IN_SECOND', NL.CONFIG.AVPLAY_BUFFER_RESUME_SEC);
+                avplay.setBufferingParam('PLAYER_BUFFER_FOR_PLAY', 'PLAYER_BUFFER_SIZE_IN_SECOND', playBuf);
+                avplay.setBufferingParam('PLAYER_BUFFER_FOR_RESUME', 'PLAYER_BUFFER_SIZE_IN_SECOND', resumeBuf);
             } catch (bErr) {}
 
-            // For adaptive HLS (.m3u8), start on lowest rendition for fastest time-to-first-frame;
-            // Tizen ABR automatically upgrades to full HD within seconds.
-            if (stream.url && stream.url.toLowerCase().indexOf('.m3u8') !== -1) {
-                try {
-                    avplay.setStreamingProperty('ADAPTIVE_INFO', 'STARTBITRATE=LOWEST');
-                } catch (abrErr) {}
-            }
+            try {
+                if (typeof avplay.setTimeoutForBuffering === 'function') {
+                    avplay.setTimeoutForBuffering(NL.CONFIG.AVPLAY_BUFFER_TIMEOUT_SEC || 15);
+                }
+            } catch (tErr) {}
 
             // Apply custom headers (User-Agent / Referer) if provided by M3U or Nuvio Addon
             if (stream.headers) {
@@ -282,46 +386,76 @@
 
             avplay.setListener({
                 onbufferingstart: function () {
+                    if (token !== playToken) return;
+                    if (stallWatchdog) { clearTimeout(stallWatchdog); stallWatchdog = null; }
+                    if (playState === 'playing') {
+                        if (recordRebuffer(token)) return;
+                    }
                     setState('buffering', 'Arabelleğe alınıyor...');
+                    armBufferWatchdog(token);
                 },
                 onbufferingprogress: function (percent) {
+                    if (token !== playToken) return;
                     setState('buffering', 'Yukleniyor %' + percent);
+                    armBufferWatchdog(token);
                 },
                 onbufferingcomplete: function () {
+                    if (token !== playToken) return;
+                    if (bufferWatchdog) { clearTimeout(bufferWatchdog); bufferWatchdog = null; }
                     retryCount = 0;
                     setState('playing', '');
+                    armStallWatchdog(token);
                 },
                 onstreamcompleted: function () {
-                    // Live stream ended/dropped -> reconnect automatically
-                    handleStreamFailure('Canli yayin akisi kesildi, yeniden baglaniliyor...');
+                    if (token !== playToken) return;
+                    handleStreamFailure('Canli yayin akisi kesildi, yeniden baglaniliyor...', token);
                 },
                 oncurrentplaytime: function (ms) {
-                    currentTimeMs = Number(ms) || 0;
-                    try {
-                        durationMs = Number(avplay.getDuration()) || 0;
-                    } catch (dErr) {}
+                    if (token !== playToken) return;
+                    var t = Number(ms) || 0;
+                    currentTimeMs = t;
+                    if (t !== lastPlayTimeMs) {
+                        lastPlayTimeMs = t;
+                        if (playState !== 'playing') {
+                            if (bufferWatchdog) { clearTimeout(bufferWatchdog); bufferWatchdog = null; }
+                            retryCount = 0;
+                            setState('playing', '');
+                        }
+                        armStallWatchdog(token);
+                    }
                     emit('time', { currentMs: currentTimeMs, durationMs: durationMs });
                 },
                 onerror: function (errType) {
-                    handleStreamFailure('AVPlay hatasi: ' + errType);
+                    if (token !== playToken) return;
+                    handleStreamFailure('AVPlay hatasi: ' + errType, token);
                 },
                 onevent: function () {}
             });
 
+            armPrepareWatchdog(token);
+
             avplay.prepareAsync(function () {
+                if (token !== playToken) return;
+                if (prepareWatchdog) { clearTimeout(prepareWatchdog); prepareWatchdog = null; }
                 try {
                     avplay.play();
                     retryCount = 0;
                     setState('playing', '');
-                    setTimeout(refreshAvPlayTracks, 120);
+                    armStallWatchdog(token);
+                    setTimeout(function () {
+                        if (token !== playToken) return;
+                        refreshAvPlayMeta();
+                    }, 150);
                 } catch (playErr) {
-                    handleStreamFailure('Oynatma baslatilamadi');
+                    handleStreamFailure('Oynatma baslatilamadi', token);
                 }
             }, function (prepErr) {
-                handleStreamFailure('Yayin hazirlanamadi (' + (prepErr && prepErr.name ? prepErr.name : 'Hata') + ')');
+                if (token !== playToken) return;
+                if (prepareWatchdog) { clearTimeout(prepareWatchdog); prepareWatchdog = null; }
+                handleStreamFailure('Yayin hazirlanamadi (' + (prepErr && prepErr.name ? prepErr.name : 'Hata') + ')', token);
             });
         } catch (err) {
-            handleStreamFailure('AVPlay acilamadi: ' + (err.message || err));
+            handleStreamFailure('AVPlay acilamadi: ' + (err.message || err), token);
         }
     }
 
@@ -333,7 +467,6 @@
             var p = videoEl.play();
             if (p && typeof p.catch === 'function') {
                 p.catch(function () {
-                    // Autoplay or HLS codec limitation in desktop browser preview
                     setState('error', 'Masaustu onizlemede bu HLS/TS yayini tarayici tarafindan oynatilamadi (Tizen TV\'de AVPlay donanimda acar)');
                 });
             }
@@ -342,31 +475,51 @@
         }
     }
 
-    function handleStreamFailure(reason) {
+    function handleStreamFailure(reason, token) {
         if (!currentChannel) return;
-        // If there is another stream source on this channel, automatically failover fast!
+        if (token !== undefined && token !== playToken) return;
+        clearWatchdogs();
+        if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+
+        // Ensure native decoder is cleanly released before failover/retry
+        stopHardware();
+
+        // If there is another stream source on this channel, failover fast on first failure
         if (currentStreams.length > 1 && retryCount === 0 && (currentStreamIdx + 1) < currentStreams.length) {
             currentStreamIdx++;
             setState('loading', 'Yedek yayina geciliyor (' + (currentStreamIdx + 1) + '/' + currentStreams.length + ')...');
-            retryTimer = setTimeout(function () { openCurrentStream(false); }, 350);
+            var failTok = playToken;
+            retryTimer = setTimeout(function () {
+                if (failTok !== playToken) return;
+                openCurrentStream(true);
+            }, 400);
             return;
         }
-        // Otherwise retry up to MAX_RETRIES on Tizen
+
+        // Retry with escalated safe buffer on Tizen
         if (useAvPlay && retryCount < NL.CONFIG.STREAM_MAX_RETRIES) {
             retryCount++;
+            if (retryCount >= 2) safeBufferMode = true;
             setState('buffering', 'Yeniden baglaniliyor (' + retryCount + '/' + NL.CONFIG.STREAM_MAX_RETRIES + ')...');
-            retryTimer = setTimeout(function () { openCurrentStream(false); }, NL.CONFIG.STREAM_RECONNECT_DELAY_MS);
+            var retryTok = playToken;
+            retryTimer = setTimeout(function () {
+                if (retryTok !== playToken) return;
+                openCurrentStream(true);
+            }, NL.CONFIG.STREAM_RECONNECT_DELAY_MS || 2000);
             return;
         }
         setState('error', reason || 'Yayin acilamadi');
     }
 
-    function refreshAvPlayTracks() {
+    function refreshAvPlayMeta() {
         audioTracks = [];
         subtitleTracks = [];
         activeAudioIdx = 0;
         activeSubIdx = -1;
         if (!useAvPlay) return;
+        try {
+            durationMs = Number(global.webapis.avplay.getDuration()) || 0;
+        } catch (dErr) {}
         try {
             var tracks = global.webapis.avplay.getTotalTrackInfo() || [];
             for (var i = 0; i < tracks.length; i++) {
@@ -400,11 +553,13 @@
             try {
                 var st = global.webapis.avplay.getState();
                 if (st === 'PLAYING') {
+                    if (stallWatchdog) { clearTimeout(stallWatchdog); stallWatchdog = null; }
                     global.webapis.avplay.pause();
                     setState('paused', 'Duraklatildi');
                 } else if (st === 'PAUSED') {
                     global.webapis.avplay.play();
                     setState('playing', '');
+                    armStallWatchdog(playToken);
                 }
             } catch (e) {}
         } else if (videoEl) {
@@ -423,12 +578,12 @@
                     if (callback) callback(new Error('Oynatici sarma icin hazir degil'));
                     return;
                 }
+                try { durationMs = Number(avplay.getDuration()) || durationMs; } catch (dE) {}
                 var absMs = Math.abs(deltaMs);
                 var onOk = function () {
                     if (callback) callback(null);
                 };
                 var onFail = function () {
-                    // Fallback to absolute seekTo if duration is known
                     if (durationMs > 0) {
                         var target = NL.util.clamp(currentTimeMs + deltaMs, 0, Math.max(0, durationMs - 1000));
                         try {
@@ -503,16 +658,19 @@
     function reconnect() {
         if (!currentChannel) return;
         retryCount = 0;
+        rebufferTimestamps = [];
         currentTimeMs = 0;
         durationMs = 0;
-        openCurrentStream();
+        openCurrentStream(false);
     }
 
     function stop() {
+        playToken++;
         clearTimers();
         stopHardware();
         currentTimeMs = 0;
         durationMs = 0;
+        lastPlayTimeMs = -1;
         setState('idle', '');
     }
 
