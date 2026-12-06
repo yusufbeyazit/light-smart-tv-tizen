@@ -51,12 +51,12 @@
 
     function fetchManifest(manifestUrl, callback) {
         var normUrl = NL.sync.normalizeManifestUrl(manifestUrl);
-        if (!normUrl) return callback(new Error('Gecersiz eklenti URL'), null);
+        if (!normUrl) return callback(new Error('Geçersiz eklenti URL'), null);
         if (manifestCache[normUrl]) {
             return callback(null, manifestCache[normUrl]);
         }
         NL.http.getJson(normUrl, {}, function (err, data) {
-            if (err || !data) return callback(err || new Error('Manifest alinamadi'), null);
+            if (err || !data) return callback(err || new Error('Manifest alınamadı'), null);
             var entry = {
                 url: normUrl,
                 baseUrl: getBaseUrl(normUrl),
@@ -122,7 +122,7 @@
                                 // Some live addons embed direct stream url inside meta.streams or meta.url
                                 if (meta.url) {
                                     ch.streams.push({
-                                        title: meta.name + ' (Dogrudan)',
+                                        title: meta.name + ' (Doğrudan)',
                                         url: meta.url,
                                         quality: guessQuality(meta.name),
                                         source: addonName
@@ -159,7 +159,7 @@
         if (!streamUrl || (streamUrl.indexOf('http://') !== 0 && streamUrl.indexOf('https://') !== 0)) {
             return null;
         }
-        var title = st.title || st.name || st.description || addonName || 'Canli Yayin';
+        var title = st.title || st.name || st.description || addonName || 'Canlı Yayın';
         title = String(title).replace(/\n+/g, ' · ').trim();
         var headers = {};
         if (st.behaviorHints && st.behaviorHints.proxyHeaders && st.behaviorHints.proxyHeaders.request) {

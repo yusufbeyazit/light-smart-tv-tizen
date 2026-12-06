@@ -46,6 +46,7 @@
         hubTabIdx: 0,
         hubTabs: ['nuvio', 'addons', 'm3u', 'xtream', 'settings'],
         hubContentIdx: 0,
+        bufferModeDirty: false,
         profiles: [],
         qrCountdownTimer: null,
         qrExpiresAt: 0
@@ -56,7 +57,7 @@
         'I','J','K','L','M','N','O','P',
         'R','S','T','U','V','Y','Z','W',
         '0','1','2','3','4','5','6','7',
-        '8','9','BOSLUK','SIL','TEMIZLE'
+        '8','9','BOŞLUK','SİL','TEMİZLE'
     ];
 
     function $(id) {
@@ -93,12 +94,12 @@
         var sess = NL.auth.getSession();
         if (sess && sess.access_token) {
             if (dot) dot.className = 'acct-dot online';
-            var email = (sess.user && sess.user.email) ? sess.user.email : 'Nuvio Hesabi';
+            var email = (sess.user && sess.user.email) ? sess.user.email : 'Nuvio Hesabı';
             var prof = NL.storage.get(NL.CONFIG.KEYS.ACTIVE_PROFILE, null);
             if (label) label.textContent = prof && prof.name ? (prof.name + ' · Nuvio') : email;
         } else {
             if (dot) dot.className = 'acct-dot';
-            if (label) label.textContent = 'Nuvio Giris (Mavi)';
+            if (label) label.textContent = 'Nuvio Giriş (Mavi)';
         }
     }
 
@@ -150,12 +151,12 @@
         $('osd-ch-num').textContent = ('000' + (ch.number || 1)).slice(-3);
         $('osd-ch-name').textContent = ch.name;
         $('osd-quality-badge').textContent = (curSt && curSt.quality) ? curSt.quality : 'CANLI';
-        $('osd-source-name').textContent = (curSt && curSt.source) ? curSt.source : (ch.sourceName || 'Canli TV');
-        $('osd-stream-count').textContent = (streams.length || 1) + ' Yayin Kaynagi';
+        $('osd-source-name').textContent = (curSt && curSt.source) ? curSt.source : (ch.sourceName || 'Canlı TV');
+        $('osd-stream-count').textContent = (streams.length || 1) + ' Yayın Kaynağı';
 
         var isFav = NL.store.isFavorite(ch.id);
         $('osd-fav-badge').className = isFav ? 'fav-star-badge' : 'fav-star-badge hidden';
-        $('osd-fav-btn-txt').textContent = isFav ? 'Favoriden Cikar' : 'Favori';
+        $('osd-fav-btn-txt').textContent = isFav ? 'Favoriden Çıkar' : 'Favori';
 
         var aspect = NL.player.getAspectMode();
         $('osd-aspect-txt').textContent = aspect === 'fill' ? 'Tam Ekran' : (aspect === 'original' ? 'Orijinal' : '16:9');
@@ -193,7 +194,7 @@
                 ? ('Sonraki: ' + NL.util.formatTime(epg.next.start) + ' ' + epg.next.title)
                 : '';
         } else {
-            $('osd-epg-now').textContent = (ch.group || 'Canli Yayin') + ' · Canli TV Akisi';
+            $('osd-epg-now').textContent = (ch.group || 'Canlı Yayın') + ' · Canlı TV Akışı';
             $('osd-progress-fill').style.width = '100%';
             $('osd-epg-next').textContent = '';
         }
@@ -238,7 +239,7 @@
                 } else if (curMs > 0) {
                     timeEl.textContent = formatDuration(Math.max(0, curMs + totalSec * 1000));
                 } else {
-                    timeEl.textContent = totalSec >= 0 ? 'Ileri sariliyor...' : 'Geri sariliyor...';
+                    timeEl.textContent = totalSec >= 0 ? 'İleri sarılıyor...' : 'Geri sarılıyor...';
                 }
                 hud.className = '';
                 if (ui.seekHudTimer) clearTimeout(ui.seekHudTimer);
@@ -248,7 +249,7 @@
             },
             function onComplete(err) {
                 if (err) {
-                    showToast(err.message || 'Bu canli yayin sarma desteklemiyor', 2600);
+                    showToast(err.message || 'Bu canlı yayın sarma desteklemiyor', 2600);
                 }
             }
         );
@@ -267,15 +268,14 @@
                 break;
             case 'seek_live':
                 NL.player.seekToLive();
-                showToast('Canli yayin anina donuluyor...');
+                showToast('Canlı yayın anına dönülüyor...');
                 resetOsdTimer();
                 break;
             case 'drawer': openDrawer(); break;
             case 'streams': if (ch) openStreamModal(ch); break;
             case 'favorite':
                 if (ch) {
-                    var added = NL.store.toggleFavorite(ch.id);
-                    showToast(added ? ('★ ' + ch.name + ' favorilere eklendi') : (ch.name + ' favorilerden cikarildi'));
+                    toggleChannelFavorite(ch);
                     renderOsdContent();
                 }
                 break;
@@ -283,16 +283,16 @@
             case 'aspect':
                 var mode = NL.player.cycleAspectRatio();
                 var lbl = mode === 'fill' ? 'Tam Ekran' : (mode === 'original' ? 'Orijinal' : '16:9 Letterbox');
-                showToast('Goruntu orani: ' + lbl);
+                showToast('Görüntü oranı: ' + lbl);
                 renderOsdContent();
                 break;
             case 'audio':
                 var track = NL.player.cycleAudioTrack();
-                showToast(track ? ('Ses parcasi: ' + track) : 'Bu yayinda tek ses parcasi var');
+                showToast(track ? ('Ses parçası: ' + track) : 'Bu yayında tek ses parçası var');
                 break;
             case 'reconnect':
                 NL.player.reconnect();
-                showToast('Yayina yeniden baglaniliyor...');
+                showToast('Yayına yeniden bağlanılıyor...');
                 break;
             case 'search': openSearchModal(); break;
             case 'hub': openHubModal(0); break;
@@ -321,7 +321,7 @@
             if (ch) {
                 playAndShowOsd(ch);
             } else {
-                showToast('Kanal #' + num + ' bulunamadi');
+                showToast('Kanal #' + num + ' bulunamadı');
             }
         }
     }
@@ -385,10 +385,10 @@
                     '<span class="dock-fav-tag">' + (item.fav ? '★' : '⏱') + '</span>' +
                 '</div>' +
                 '<div class="dock-ch-name">' + NL.util.escapeHtml(ch.name) + '</div>' +
-                '<div class="dock-ch-group">' + NL.util.escapeHtml(ch.group || 'Canli TV') + '</div>' +
+                '<div class="dock-ch-group">' + NL.util.escapeHtml(ch.group || 'Canlı TV') + '</div>' +
             '</div>';
         }
-        strip.innerHTML = html || '<div class="empty-state">Henuz favori veya son izlenen kanal yok</div>';
+        strip.innerHTML = html || '<div class="empty-state">Henüz favori veya son izlenen kanal yok</div>';
     }
 
     /* ======================================================================
@@ -429,7 +429,7 @@
                 var epg = NL.epg.getNowNext(ch);
                 var subTxt = (epg && epg.current)
                     ? (NL.util.formatTime(epg.current.start) + ' ' + epg.current.title)
-                    : (ch.group || ch.sourceName || 'Canli TV');
+                    : (ch.group || ch.sourceName || 'Canlı TV');
                 var streamCount = ch.streams ? ch.streams.length : 0;
                 var avatarHtml = ch.logo
                     ? ('<img src="' + NL.util.escapeHtml(ch.logo) + '" alt="" onerror="this.style.display=\'none\'">')
@@ -444,8 +444,8 @@
                             '<div class="ch-sub">' + NL.util.escapeHtml(subTxt) + '</div>' +
                         '</div>' +
                         '<div class="ch-badges">' +
-                            (isPlaying ? '<span class="ch-badge-live">IZLENIYOR</span>' : '') +
-                            (streamCount > 1 ? '<span class="ch-badge-stream">' + streamCount + ' yayin</span>' : '') +
+                            (isPlaying ? '<span class="ch-badge-live">İZLENİYOR</span>' : '') +
+                            (streamCount > 1 ? '<span class="ch-badge-stream">' + streamCount + ' yayın</span>' : '') +
                             (isFav ? '<span class="ch-badge-fav">★</span>' : '') +
                         '</div>' +
                     '</div>';
@@ -520,12 +520,12 @@
         ui.streamIdx = (NL.player.getCurrentChannel() === channel) ? NL.player.getCurrentStreamIndex() : 0;
         ui.mode = 'streams';
 
-        $('stream-modal-title').textContent = channel.name + ' · Yayin Sec';
-        $('stream-modal-sub').textContent = 'En akici veya yedek yayin kaynagini secin';
+        $('stream-modal-title').textContent = channel.name + ' · Yayın Seç';
+        $('stream-modal-sub').textContent = 'En akıcı veya yedek yayın kaynağını seçin';
         $('stream-modal').className = '';
 
         if (channel.sourceType === 'addon' && ui.streamItems.length === 0) {
-            $('stream-list').innerHTML = '<div class="empty-state">Nuvio eklentilerinden canli yayinlar yukleniyor...</div>';
+            $('stream-list').innerHTML = '<div class="empty-state">Nuvio eklentilerinden canlı yayınlar yükleniyor...</div>';
             NL.addonClient.resolveChannelStreams(channel, NL.store.getAllAddons(), function (err, resolved) {
                 if (ui.mode !== 'streams' || ui.streamChannel !== channel) return;
                 channel.streams = (resolved || []).slice();
@@ -546,7 +546,7 @@
     function renderStreamList() {
         var listEl = $('stream-list');
         if (!ui.streamItems || ui.streamItems.length === 0) {
-            listEl.innerHTML = '<div class="empty-state">Bu kanal icin yayin baglantisi bulunamadi.</div>';
+            listEl.innerHTML = '<div class="empty-state">Bu kanal için yayın bağlantısı bulunamadı.</div>';
             return;
         }
         var curCh = NL.player.getCurrentChannel();
@@ -559,8 +559,8 @@
             var cls = 'stream-item' + (i === activeIdx ? ' active-stream' : '') + (i === ui.streamIdx ? ' focused' : '');
             html += '<div class="' + cls + '" data-stream-idx="' + i + '">' +
                 '<div>' +
-                    '<div class="stream-item-title">' + NL.util.escapeHtml(st.title || ('Yayin ' + (i + 1))) + '</div>' +
-                    '<div class="stream-item-meta">' + NL.util.escapeHtml(st.source || 'Kaynak') + (i === activeIdx ? ' · SU AN OYNATILIYOR' : '') + '</div>' +
+                    '<div class="stream-item-title">' + NL.util.escapeHtml(st.title || ('Yayın ' + (i + 1))) + '</div>' +
+                    '<div class="stream-item-meta">' + NL.util.escapeHtml(st.source || 'Kaynak') + (i === activeIdx ? ' · ŞU AN OYNATILIYOR' : '') + '</div>' +
                 '</div>' +
                 '<span class="quality-badge">' + NL.util.escapeHtml(st.quality || 'CANLI') + '</span>' +
             '</div>';
@@ -576,7 +576,7 @@
         var html = '';
         for (var i = 0; i < OSK_KEYS.length; i++) {
             var k = OSK_KEYS[i];
-            var wide = (k === 'BOSLUK' || k === 'SIL' || k === 'TEMIZLE') ? ' wide' : '';
+            var wide = (k === 'BOŞLUK' || k === 'SİL' || k === 'TEMİZLE') ? ' wide' : '';
             html += '<div class="osk-key' + wide + '" data-osk-idx="' + i + '">' + k + '</div>';
         }
         grid.innerHTML = html;
@@ -615,7 +615,7 @@
     function renderSearchResults() {
         var el = $('search-results');
         if (ui.searchResults.length === 0) {
-            el.innerHTML = '<div class="empty-state">Eslesen kanal bulunamadi</div>';
+            el.innerHTML = '<div class="empty-state">Eşleşen kanal bulunamadı</div>';
             return;
         }
         var html = '';
@@ -625,7 +625,7 @@
             html += '<div class="search-res-item' + (foc ? ' focused' : '') + '" data-res-idx="' + i + '">' +
                 '<div>' +
                     '<div class="ch-title">#' + ch.number + ' ' + NL.util.escapeHtml(ch.name) + '</div>' +
-                    '<div class="ch-sub">' + NL.util.escapeHtml(ch.group || 'Canli TV') + '</div>' +
+                    '<div class="ch-sub">' + NL.util.escapeHtml(ch.group || 'Canlı TV') + '</div>' +
                 '</div>' +
                 (NL.store.isFavorite(ch.id) ? '<span class="ch-badge-fav">★</span>' : '') +
             '</div>';
@@ -643,7 +643,7 @@
         var keys = $('osk-grid').querySelectorAll('.osk-key');
         for (var i = 0; i < keys.length; i++) {
             var k = OSK_KEYS[i];
-            var base = 'osk-key' + ((k === 'BOSLUK' || k === 'SIL' || k === 'TEMIZLE') ? ' wide' : '');
+            var base = 'osk-key' + ((k === 'BOŞLUK' || k === 'SİL' || k === 'TEMİZLE') ? ' wide' : '');
             keys[i].className = (ui.searchArea === 'osk' && i === ui.oskIdx) ? (base + ' focused') : base;
         }
         renderSearchResults();
@@ -653,9 +653,9 @@
         var k = OSK_KEYS[idx];
         var inp = $('search-input');
         if (!k || !inp) return;
-        if (k === 'BOSLUK') inp.value += ' ';
-        else if (k === 'SIL') inp.value = inp.value.slice(0, -1);
-        else if (k === 'TEMIZLE') inp.value = '';
+        if (k === 'BOŞLUK') inp.value += ' ';
+        else if (k === 'SİL') inp.value = inp.value.slice(0, -1);
+        else if (k === 'TEMİZLE') inp.value = '';
         else inp.value += k.toLowerCase();
         runSearchQuery();
     }
@@ -670,6 +670,7 @@
         ui.hubArea = 'tabs';
         ui.hubTabIdx = tabIndex || 0;
         ui.hubContentIdx = 0;
+        ui.bufferModeDirty = false;
         $('hub-modal').className = '';
         populateHubData();
         selectHubTab(ui.hubTabIdx);
@@ -681,6 +682,13 @@
         if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
         $('hub-modal').className = 'modal-hidden';
         ui.mode = 'player';
+        if (ui.bufferModeDirty) {
+            ui.bufferModeDirty = false;
+            if (NL.player.getCurrentChannel()) {
+                NL.player.reconnect();
+                showToast('Yeni tamponlama ayarı uygulandı: ' + NL.player.getBufferProfile().label);
+            }
+        }
     }
 
     function populateHubData() {
@@ -702,7 +710,7 @@
         if (sess && sess.access_token) {
             $('nuvio-signed-out-view').className = 'hidden';
             $('nuvio-signed-in-view').className = '';
-            var email = (sess.user && sess.user.email) ? sess.user.email : 'Nuvio Kullanicisi';
+            var email = (sess.user && sess.user.email) ? sess.user.email : 'Nuvio Kullanıcısı';
             $('acct-email').textContent = email;
             $('acct-avatar').textContent = email.charAt(0).toUpperCase();
             renderProfilesRow();
@@ -739,9 +747,9 @@
         NL.auth.startQrLogin(function (err, qrSess) {
             if (err || !qrSess) {
                 // Even if official anon key isn't configured yet, show helpful guidance
-                statusEl.textContent = 'Baglanti hatasi: ' + (err ? err.message : 'Sunucu yanit vermedi') +
-                    (!cfg.supabaseAnonKey ? ' (Sagdan Supabase Key girin veya .well-known kesfedin)' : '');
-                showToast('QR oturumu baslatilamadi — Nuvio backend ayarlarini kontrol edin', 4000);
+                statusEl.textContent = 'Bağlantı hatası: ' + (err ? err.message : 'Sunucu yanıt vermedi') +
+                    (!cfg.supabaseAnonKey ? ' (Sağdan Supabase Key girin veya .well-known keşfedin)' : '');
+                showToast('QR oturumu başlatılamadı — Nuvio backend ayarlarını kontrol edin', 4000);
                 return;
             }
             phEl.className = 'qr-placeholder hidden';
@@ -755,47 +763,77 @@
                 if (left <= 0) {
                     clearInterval(ui.qrCountdownTimer);
                     ui.qrCountdownTimer = null;
-                    statusEl.textContent = 'Sure doldu. Yeni QR kod olusturun.';
+                    statusEl.textContent = 'Süre doldu. Yeni QR kod oluşturun.';
                 } else {
                     var m = Math.floor(left / 60);
                     var s = left % 60;
-                    statusEl.textContent = 'Telefon onayi bekleniyor (' + m + ':' + (s < 10 ? '0' + s : s) + ')...';
+                    statusEl.textContent = 'Telefon onayı bekleniyor (' + m + ':' + (s < 10 ? '0' + s : s) + ')...';
                 }
             }, 1000);
 
             NL.auth.startQrPolling(qrSess,
                 function onStatus(st) {
                     if (st === 'approved' || st === 'confirmed') {
-                        statusEl.textContent = 'Onaylandi! Oturum aciliyor...';
+                        statusEl.textContent = 'Onaylandı! Oturum açılıyor...';
                     } else if (st === 'expired') {
-                        statusEl.textContent = 'QR suresi doldu, yenileyin.';
+                        statusEl.textContent = 'QR süresi doldu, yenileyin.';
                     }
                 },
                 function onSuccess() {
                     if (ui.qrCountdownTimer) { clearInterval(ui.qrCountdownTimer); ui.qrCountdownTimer = null; }
-                    showToast('Nuvio hesabina basariyla giris yapildi!');
+                    showToast('Nuvio hesabına başarıyla giriş yapıldı!');
                     renderNuvioAccountCard();
                     triggerCloudSync();
                 },
                 function onError(exErr) {
-                    statusEl.textContent = 'Giris tamamlanamadi: ' + (exErr ? exErr.message : 'Hata');
+                    statusEl.textContent = 'Giriş tamamlanamadı: ' + (exErr ? exErr.message : 'Hata');
                 }
             );
         });
     }
 
+    function toggleChannelFavorite(ch) {
+        if (!ch) return false;
+        var added = NL.store.toggleFavorite(ch.id);
+        var authed = !!(NL.auth && NL.auth.isAuthenticated() && NL.sync);
+        if (authed) {
+            showToast(added
+                ? ('★ ' + ch.name + ' favorilere eklendi · Nuvio eşitleniyor')
+                : (ch.name + ' favorilerden çıkarıldı · Nuvio eşitleniyor'));
+            var onSyncDone = function (err) {
+                if (!err) {
+                    NL.store.markFavoriteSynced(ch.id, added);
+                } else {
+                    showToast('Nuvio kitaplık eşitlemesi başarısız (yerelde kaydedildi)', 3000);
+                }
+            };
+            if (added) {
+                NL.sync.pushLibraryFavorite(ch, onSyncDone);
+            } else {
+                NL.sync.deleteLibraryFavorite(ch, onSyncDone);
+            }
+        } else {
+            showToast(added ? ('★ ' + ch.name + ' favorilere eklendi') : (ch.name + ' favorilerden çıkarıldı'));
+        }
+        return added;
+    }
+
     function triggerCloudSync() {
-        showToast('Nuvio bulut eklentileri senkronize ediliyor...');
+        showToast('Nuvio bulut eklentileri ve kitaplık senkronize ediliyor...');
         NL.sync.syncAll(function (err, res) {
             if (err) {
-                showToast('Senkronizasyon uyarisi: ' + err.message, 3500);
+                showToast('Senkronizasyon uyarısı: ' + err.message, 3500);
                 return;
             }
             if (res && res.profiles) ui.profiles = res.profiles;
             renderNuvioAccountCard();
             renderAddonSourceList();
+            if (res && res.library) {
+                NL.store.applyCloudLibraryFavorites(res.library);
+            }
             var cnt = res && res.addons ? res.addons.length : 0;
-            showToast('Nuvio senkronizasyonu tamamlandi (' + cnt + ' eklenti)');
+            var libCnt = res && res.library ? res.library.length : 0;
+            showToast('Nuvio senkronizasyonu tamamlandı (' + cnt + ' eklenti, ' + libCnt + ' kitaplık)');
             reloadAllChannels();
         });
     }
@@ -804,7 +842,7 @@
         var list = NL.store.getAllAddons();
         var el = $('addon-source-list');
         if (list.length === 0) {
-            el.innerHTML = '<div class="empty-state">Yuklu Nuvio eklentisi yok.<br>Nuvio QR giris yapin veya soldan manifest.json URL ekleyin.</div>';
+            el.innerHTML = '<div class="empty-state">Yüklü Nuvio eklentisi yok.<br>Nuvio QR giriş yapın veya soldan manifest.json URL ekleyin.</div>';
             return;
         }
         var html = '';
@@ -815,7 +853,7 @@
                     '<div class="source-item-name">' + NL.util.escapeHtml(a.name) + '</div>' +
                     '<div class="source-item-url">' + NL.util.escapeHtml(a.url) + '</div>' +
                 '</div>' +
-                '<span class="source-tag' + (a.fromCloud ? '' : ' del-hint') + '">' + (a.fromCloud ? 'NUVIO BULUT' : 'SIL (OK)') + '</span>' +
+                '<span class="source-tag' + (a.fromCloud ? '' : ' del-hint') + '">' + (a.fromCloud ? 'NUVİO BULUT' : 'SİL (OK)') + '</span>' +
             '</div>';
         }
         el.innerHTML = html;
@@ -825,7 +863,7 @@
         var list = NL.store.getM3uSources();
         var el = $('m3u-source-list');
         if (list.length === 0) {
-            el.innerHTML = '<div class="empty-state">Kayitli M3U listesi yok.<br>Soldan M3U/M3U8 ve istege bagli XMLTV EPG baglantisi ekleyin.</div>';
+            el.innerHTML = '<div class="empty-state">Kayıtlı M3U listesi yok.<br>Soldan M3U/M3U8 ve isteğe bağlı XMLTV EPG bağlantısı ekleyin.</div>';
             return;
         }
         var html = '';
@@ -836,7 +874,7 @@
                     '<div class="source-item-name">' + NL.util.escapeHtml(s.name) + (s.epgUrl ? ' · +EPG' : '') + '</div>' +
                     '<div class="source-item-url">' + NL.util.escapeHtml(s.url) + '</div>' +
                 '</div>' +
-                '<span class="source-tag del-hint">SIL (OK)</span>' +
+                '<span class="source-tag del-hint">SİL (OK)</span>' +
             '</div>';
         }
         el.innerHTML = html;
@@ -846,7 +884,7 @@
         var list = NL.store.getXtreamSources();
         var el = $('xtream-source-list');
         if (list.length === 0) {
-            el.innerHTML = '<div class="empty-state">Kayitli Xtream Codes sunucusu yok.<br>Soldan sunucu, kullanici adi ve sifre girerek ekleyin.</div>';
+            el.innerHTML = '<div class="empty-state">Kayıtlı Xtream Codes sunucusu yok.<br>Soldan sunucu, kullanıcı adı ve şifre girerek ekleyin.</div>';
             return;
         }
         var html = '';
@@ -857,7 +895,7 @@
                     '<div class="source-item-name">' + NL.util.escapeHtml(s.name) + '</div>' +
                     '<div class="source-item-url">' + NL.util.escapeHtml(s.server + ' (' + s.username + ')') + '</div>' +
                 '</div>' +
-                '<span class="source-tag del-hint">SIL (OK)</span>' +
+                '<span class="source-tag del-hint">SİL (OK)</span>' +
             '</div>';
         }
         el.innerHTML = html;
@@ -870,16 +908,26 @@
         setToggle('tog-showDemoWhenEmpty', p.showDemoWhenEmpty);
         var asp = $('tog-aspectMode');
         if (asp) {
-            asp.textContent = p.aspectMode === 'fill' ? 'TAM EKRAN' : (p.aspectMode === 'original' ? 'ORIJINAL' : '16:9');
-            asp.className = 'toggle-pill';
+            asp.textContent = p.aspectMode === 'fill' ? 'TAM EKRAN' : (p.aspectMode === 'original' ? 'ORİJİNAL' : '16:9');
+            asp.className = 'toggle-pill pill-mode';
         }
-        $('sys-foot-info').textContent = 'Light Smart TV v' + NL.CONFIG.APP_VERSION + ' · github.com/yusufbeyazit';
+        var bufProfile = NL.player.getBufferProfile();
+        var bufEl = $('tog-bufferMode');
+        if (bufEl && bufProfile) {
+            bufEl.textContent = bufProfile.label;
+            bufEl.className = 'toggle-pill pill-mode';
+        }
+        var bufDesc = $('desc-bufferMode');
+        if (bufDesc && bufProfile) {
+            bufDesc.textContent = bufProfile.desc;
+        }
+        $('sys-foot-info').textContent = NL.CONFIG.APP_NAME + ' v' + NL.CONFIG.APP_VERSION + ' · github.com/yusufbeyazit';
     }
 
     function setToggle(id, val) {
         var el = $(id);
         if (!el) return;
-        el.textContent = val ? 'ACIK' : 'KAPALI';
+        el.textContent = val ? 'AÇIK' : 'KAPALI';
         el.className = val ? 'toggle-pill' : 'toggle-pill off';
     }
 
@@ -946,7 +994,7 @@
         if (id === 'btn-sign-out') {
             NL.auth.signOut();
             renderNuvioAccountCard();
-            showToast('Nuvio hesabindan cikis yapildi');
+            showToast('Nuvio hesabından çıkış yapıldı');
             return;
         }
         if (id === 'btn-save-backend') {
@@ -954,30 +1002,30 @@
                 supabaseUrl: $('inp-backend-url').value,
                 supabaseAnonKey: $('inp-backend-key').value
             });
-            showToast('Nuvio sunucu ayarlari kaydedildi');
+            showToast('Nuvio sunucu ayarları kaydedildi');
             return;
         }
         if (id === 'btn-discover-backend') {
             var u = $('inp-backend-url').value;
-            showToast('Sunucu kesfediliyor...');
+            showToast('Sunucu keşfediliyor...');
             NL.auth.discoverBackend(u, function (err, res) {
-                if (err) { showToast('Kesif hatasi: ' + err.message, 3500); return; }
+                if (err) { showToast('Keşif hatası: ' + err.message, 3500); return; }
                 $('inp-backend-url').value = res.config.supabaseUrl || '';
                 $('inp-backend-key').value = res.config.supabaseAnonKey || '';
-                showToast('Nuvio sunucu yapilandirmasi otomatik alindi!');
+                showToast('Nuvio sunucu yapılandırması otomatik alındı!');
             });
             return;
         }
         if (id === 'btn-email-login') {
             var email = $('inp-login-email').value;
             var pass = $('inp-login-pass').value;
-            if (!email || !pass) { showToast('E-posta ve sifre girin'); return; }
-            showToast('Nuvio girisi yapiliyor...');
+            if (!email || !pass) { showToast('E-posta ve şifre girin'); return; }
+            showToast('Nuvio girişi yapılıyor...');
             NL.auth.signInWithPassword(email, pass, function (err) {
-                if (err) { showToast('Giris hatasi: ' + err.message, 3500); return; }
+                if (err) { showToast('Giriş hatası: ' + err.message, 3500); return; }
                 $('inp-login-pass').value = '';
                 renderNuvioAccountCard();
-                showToast('Nuvio girisi basarili!');
+                showToast('Nuvio girişi başarılı!');
                 triggerCloudSync();
             });
             return;
@@ -990,7 +1038,7 @@
             $('inp-addon-url').value = '';
             $('inp-addon-name').value = '';
             renderAddonSourceList();
-            showToast('Eklenti eklendi, kanallar yukleniyor...');
+            showToast('Eklenti eklendi, kanallar yükleniyor...');
             reloadAllChannels();
             return;
         }
@@ -1008,7 +1056,7 @@
             $('inp-m3u-url').value = '';
             $('inp-m3u-epg').value = '';
             renderM3uSourceList();
-            showToast('M3U eklendi, kanallar yukleniyor...');
+            showToast('M3U eklendi, kanallar yükleniyor...');
             reloadAllChannels();
             return;
         }
@@ -1017,17 +1065,17 @@
             var xSrv = $('inp-xt-server').value;
             var xUsr = $('inp-xt-user').value;
             var xPwd = $('inp-xt-pass').value;
-            if (!xSrv || !xUsr || !xPwd) { showToast('Tum Xtream alanlarini doldurun'); return; }
-            showToast('Xtream hesabi dogrulaniyor...');
+            if (!xSrv || !xUsr || !xPwd) { showToast('Tüm Xtream alanlarını doldurun'); return; }
+            showToast('Xtream hesabı doğrulanıyor...');
             NL.xtream.testConnection({ server: xSrv, username: xUsr, password: xPwd }, function (err) {
-                if (err) { showToast('Xtream hatasi: ' + err.message, 3500); return; }
+                if (err) { showToast('Xtream hatası: ' + err.message, 3500); return; }
                 NL.store.addXtreamSource(xName, xSrv, xUsr, xPwd);
                 $('inp-xt-name').value = '';
                 $('inp-xt-server').value = '';
                 $('inp-xt-user').value = '';
                 $('inp-xt-pass').value = '';
                 renderXtreamSourceList();
-                showToast('Xtream dogrulandi! Kanallar yukleniyor...');
+                showToast('Xtream doğrulandı! Kanallar yükleniyor...');
                 reloadAllChannels();
             });
             return;
@@ -1051,7 +1099,7 @@
         if (remAddon) {
             NL.store.removeCustomAddon(remAddon);
             renderAddonSourceList();
-            showToast('Eklenti kaldirildi');
+            showToast('Eklenti kaldırıldı');
             reloadAllChannels();
             return;
         }
@@ -1060,7 +1108,7 @@
         if (remM3u) {
             NL.store.removeM3uSource(remM3u);
             renderM3uSourceList();
-            showToast('M3U listesi kaldirildi');
+            showToast('M3U listesi kaldırıldı');
             reloadAllChannels();
             return;
         }
@@ -1069,7 +1117,7 @@
         if (remXt) {
             NL.store.removeXtreamSource(remXt);
             renderXtreamSourceList();
-            showToast('Xtream kaynagi kaldirildi');
+            showToast('Xtream kaynağı kaldırıldı');
             reloadAllChannels();
             return;
         }
@@ -1079,6 +1127,11 @@
             var prefs = NL.storage.getPrefs();
             if (settingKey === 'aspectMode') {
                 NL.player.cycleAspectRatio();
+            } else if (settingKey === 'bufferMode') {
+                NL.player.cycleBufferMode();
+                var prof = NL.player.getBufferProfile();
+                ui.bufferModeDirty = true;
+                showToast('Tamponlama: ' + prof.label + (NL.player.getCurrentChannel() ? ' (Yayına dönünce uygulanır)' : ''));
             } else {
                 var patch = {};
                 patch[settingKey] = !prefs[settingKey];
@@ -1206,7 +1259,7 @@
                         NL.remote.exitApp();
                     } else {
                         ui.backExitTs = now;
-                        showToast('Cikmak icin GERI tusuna tekrar basin', 2000);
+                        showToast('Çıkmak için GERİ tuşuna tekrar basın', 2000);
                     }
                 }
                 break;
@@ -1269,8 +1322,7 @@
                 if (ui.drawerPane === 'channels') {
                     var fch = ui.chVList.getFocusedItem();
                     if (fch) {
-                        var added = NL.store.toggleFavorite(fch.id);
-                        showToast(added ? ('★ ' + fch.name + ' favorilere eklendi') : (fch.name + ' favorilerden cikarildi'));
+                        toggleChannelFavorite(fch);
                         syncDrawerData(false);
                     }
                 }
@@ -1315,8 +1367,7 @@
             case 'RED':
                 var item = ui.dockItems[ui.dockIdx];
                 if (item && item.ch) {
-                    var added = NL.store.toggleFavorite(item.ch.id);
-                    showToast(added ? '★ Favorilere eklendi' : 'Favorilerden cikarildi');
+                    toggleChannelFavorite(item.ch);
                     openDock();
                 }
                 break;
@@ -1582,32 +1633,32 @@
                 renderOsdContent();
             } else if (data.state === 'loading' || data.state === 'buffering') {
                 pill.className = '';
-                text.textContent = data.detail || 'Yukleniyor...';
-                ambSub.textContent = data.detail || 'Yayin yukleniyor...';
+                text.textContent = data.detail || 'Yükleniyor...';
+                ambSub.textContent = data.detail || 'Yayın yükleniyor...';
             } else if (data.state === 'paused') {
                 pill.className = '';
-                text.textContent = 'Duraklatildi';
+                text.textContent = 'Duraklatıldı';
             } else if (data.state === 'error') {
                 pill.className = 'error-state';
-                text.textContent = data.detail || 'Yayin hatasi';
+                text.textContent = data.detail || 'Yayın hatası';
                 ambient.className = '';
-                ambSub.textContent = data.detail || 'Yayin acilamadi — YESIL tusla baska kaynak secebilirsiniz';
+                ambSub.textContent = data.detail || 'Yayın açılamadı — YEŞİL tuşla başka kaynak seçebilirsiniz';
             }
         });
     }
 
     function reloadAllChannels(autoStartPlayback) {
-        $('ambient-status').textContent = 'Canli TV kaynaklari yukleniyor...';
+        $('ambient-status').textContent = 'Canlı TV kaynakları yükleniyor...';
         NL.store.refreshAllSources(
             function onStatus(msg) { $('ambient-status').textContent = msg; },
             function onDone(err, count) {
                 if (ui.mode === 'drawer') syncDrawerData(false);
                 if (count === 0) {
-                    $('ambient-status').textContent = 'Henuz kanal yok — MAVI tusla Nuvio QR giris yapin veya M3U ekleyin';
+                    $('ambient-status').textContent = 'Henüz kanal yok — MAVİ tuşla Nuvio QR giriş yapın veya M3U ekleyin';
                     if (autoStartPlayback) openHubModal(0);
                     return;
                 }
-                $('ambient-status').textContent = count + ' canli kanal hazir';
+                $('ambient-status').textContent = count + ' canlı kanal hazır';
                 if (autoStartPlayback) {
                     var prefs = NL.storage.getPrefs();
                     var first = NL.store.getLastChannel();
@@ -1645,16 +1696,23 @@
         if (NL.auth.isAuthenticated()) {
             if (hasCachedSources) {
                 reloadAllChannels(true);
-                NL.sync.syncAll(function () {
+                NL.sync.syncAll(function (err, res) {
                     updateTopAccountBadge();
                     var nextAddonsJson = JSON.stringify(NL.storage.get(NL.CONFIG.KEYS.NUVIO_ADDONS, []));
                     if (nextAddonsJson !== prevAddonsJson) {
                         reloadAllChannels(false);
+                    } else if (res && res.library) {
+                        var libDiff = NL.store.applyCloudLibraryFavorites(res.library);
+                        if (libDiff && (libDiff.added > 0 || libDiff.removed > 0)) {
+                            if (ui.mode === 'drawer') syncDrawerData(false);
+                            if (ui.osdVisible) renderOsdContent();
+                        }
                     }
                 });
             } else {
-                NL.sync.syncAll(function () {
+                NL.sync.syncAll(function (err, res) {
                     updateTopAccountBadge();
+                    if (res && res.library) NL.store.applyCloudLibraryFavorites(res.library);
                     reloadAllChannels(true);
                 });
             }

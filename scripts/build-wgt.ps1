@@ -18,38 +18,36 @@ $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $DistPath = Join-Path $ProjectRoot $OutputDir
 $StagePath = Join-Path $DistPath "wgt-stage"
-$WgtPath = Join-Path $DistPath "LightSmartTV-Tizen3.wgt"
+$WgtPath = Join-Path $DistPath "LightTV-Tizen3.wgt"
 
-Write-Host "=== Light Smart TV (Tizen 3.0) Paketleme ===" -ForegroundColor Cyan
+Write-Host "=== light TV (Tizen 3.0) Paketleme ===" -ForegroundColor Cyan
 
-# Ensure icon.png exists
+# Ensure icon.png exists (16:9 512x288 for Samsung Smart Hub tile)
 $IconPng = Join-Path $ProjectRoot "icon.png"
 if (-not (Test-Path $IconPng)) {
-    Write-Host "[1/4] icon.png olusturuluyor (512x512)..." -ForegroundColor Yellow
+    Write-Host "[1/4] icon.png olusturuluyor (512x288)..." -ForegroundColor Yellow
     Add-Type -AssemblyName System.Drawing
-    $bmp = New-Object System.Drawing.Bitmap(512, 512)
+    $bmp = New-Object System.Drawing.Bitmap(512, 288)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $bgBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
         (New-Object System.Drawing.Point(0, 0)),
-        (New-Object System.Drawing.Point(512, 512)),
-        [System.Drawing.Color]::FromArgb(7, 16, 34),
-        [System.Drawing.Color]::FromArgb(14, 31, 66)
+        (New-Object System.Drawing.Point(512, 288)),
+        [System.Drawing.Color]::FromArgb(4, 5, 7),
+        [System.Drawing.Color]::FromArgb(24, 26, 32)
     )
-    $g.FillRectangle($bgBrush, 0, 0, 512, 512)
+    $g.FillRectangle($bgBrush, 0, 0, 512, 288)
     $accentBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
-        (New-Object System.Drawing.Point(120, 120)),
-        (New-Object System.Drawing.Point(390, 390)),
-        [System.Drawing.Color]::FromArgb(0, 229, 255),
-        [System.Drawing.Color]::FromArgb(37, 99, 235)
+        (New-Object System.Drawing.Point(100, 70)),
+        (New-Object System.Drawing.Point(412, 218)),
+        [System.Drawing.Color]::FromArgb(255, 255, 255),
+        [System.Drawing.Color]::FromArgb(184, 190, 201)
     )
-    $font = New-Object System.Drawing.Font("Segoe UI", 230, [System.Drawing.FontStyle]::Bold)
+    $font = New-Object System.Drawing.Font("Segoe UI", 86, [System.Drawing.FontStyle]::Bold)
     $sf = New-Object System.Drawing.StringFormat
     $sf.Alignment = [System.Drawing.StringAlignment]::Center
     $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
-    $g.DrawString("L", $font, $accentBrush, (New-Object System.Drawing.RectangleF(0, 0, 512, 512)), $sf)
-    $liveBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 59, 92))
-    $g.FillEllipse($liveBrush, 370, 96, 48, 48)
+    $g.DrawString("light TV", $font, $accentBrush, (New-Object System.Drawing.RectangleF(0, 0, 512, 288)), $sf)
     $bmp.Save($IconPng, [System.Drawing.Imaging.ImageFormat]::Png)
     $g.Dispose()
     $bmp.Dispose()
@@ -139,6 +137,6 @@ if ($TvIp -and $TizenCmd) {
     $BuiltWgt = Get-ChildItem $DistPath -Filter "*.wgt" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($BuiltWgt) {
         & tizen install -n $BuiltWgt.Name -t $TvIp -- $DistPath
-        Write-Host "Kurulum tamamlandi! TV'deki Uygulamalar bolumunden 'Nuvio Live' uygulamasini acabilirsiniz." -ForegroundColor Green
+        Write-Host "Kurulum tamamlandi! TV'deki Uygulamalar bolumunden 'light TV' uygulamasini acabilirsiniz." -ForegroundColor Green
     }
 }

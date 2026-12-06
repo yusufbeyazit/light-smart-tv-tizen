@@ -70,7 +70,7 @@
         var primary = NL.util.trimUrl(cfg.supabaseUrl);
         var fallback = NL.util.trimUrl(cfg.supabaseFallbackUrl || '');
         if (!primary) {
-            return callback(new Error('Nuvio backend URL ayarlanmamis'), null, 0);
+            return callback(new Error('Nuvio backend URL ayarlanmamış'), null, 0);
         }
         var ep = endpoint.charAt(0) === '/' ? endpoint : ('/' + endpoint);
         var canFallback = !!(fallback && fallback.toLowerCase() !== primary.toLowerCase());
@@ -140,11 +140,11 @@
     function discoverBackend(baseUrl, callback) {
         var cleanUrl = NL.util.trimUrl(baseUrl);
         if (!cleanUrl) {
-            return callback(new Error('Gecerli bir Nuvio sunucu adresi girin'));
+            return callback(new Error('Geçerli bir Nuvio sunucu adresi girin'));
         }
         NL.http.getJson(cleanUrl + '/.well-known/nuvio', {}, function (err, data) {
             if (err || !data) {
-                return callback(err || new Error('Sunucu kesfedilemedi'), null);
+                return callback(err || new Error('Sunucu keşfedilemedi'), null);
             }
             var patch = {
                 supabaseUrl: NL.util.trimUrl(data.supabase_url || data.backend_url || cleanUrl),
@@ -165,7 +165,7 @@
         if (useUserToken) {
             var sess = getSession();
             if (!sess || !sess.access_token) {
-                return callback(new Error('Oturum acik degil'), null, 401);
+                return callback(new Error('Oturum açık değil'), null, 401);
             }
             token = sess.access_token;
         }
@@ -182,7 +182,7 @@
         if (useUserToken) {
             var sess = getSession();
             if (!sess || !sess.access_token) {
-                return callback(new Error('Oturum acik degil'), null, 401);
+                return callback(new Error('Oturum açık değil'), null, 401);
             }
             token = sess.access_token;
         }
@@ -241,7 +241,7 @@
                     cachedEffectiveUserId = jwt.sub;
                     return callback(null, cachedEffectiveUserId);
                 }
-                callback(err || new Error('Kullanici kimligi alinamadi'), null);
+                callback(err || new Error('Kullanıcı kimliği alınamadı'), null);
             });
         });
     }
@@ -258,7 +258,7 @@
             timeout: 15000
         }, function (err, data) {
             if (err || !data || !data.access_token) {
-                return callback(err || new Error('Giris basarisiz'), null);
+                return callback(err || new Error('Giriş başarısız'), null);
             }
             var session = saveSession(data);
             callback(null, session);
@@ -300,7 +300,7 @@
                 if (cfg.supabaseAnonKey) {
                     return callback(null, cfg.supabaseAnonKey);
                 }
-                callback(err2 || err || new Error('Anonim oturum baslatilamadi'), null);
+                callback(err2 || err || new Error('Anonim oturum başlatılamadı'), null);
             });
         });
     }
@@ -327,7 +327,7 @@
 
         ensureQrCallerSession(false, function (anonErr, callerTok) {
             if (anonErr || !callerTok) {
-                return callback(anonErr || new Error('QR istemci oturumu acilamadi'), null);
+                return callback(anonErr || new Error('QR istemci oturumu açılamadı'), null);
             }
 
             backendRequest('/rest/v1/rpc/start_device_login_session', {
@@ -356,7 +356,7 @@
                     timeout: 15000
                 }, function (err2, raw2) {
                     if (err2 || !raw2) {
-                        return callback(err2 || err || new Error('QR oturumu baslatilamadi'), null);
+                        return callback(err2 || err || new Error('QR oturumu başlatılamadı'), null);
                     }
                     finalizeQrStart(raw2, deviceNonce, legacyRedirectBaseUrl, callback);
                 });
@@ -367,7 +367,7 @@
     function finalizeQrStart(raw, deviceNonce, baseRedirectUrl, callback) {
         var row = unwrapRpc(raw);
         if (!row) {
-            return callback(new Error('QR oturumu bos yanit dondu'), null);
+            return callback(new Error('QR oturumu boş yanıt döndü'), null);
         }
         var deviceCode = String(row.device_code || row.deviceCode || row.code || '').trim();
         var displayCode = String(row.user_code || row.userCode || row.code || deviceCode).trim();
@@ -488,7 +488,7 @@
                     return;
                 }
                 if (onError) {
-                    onError(err || new Error('QR oturum token takasi basarisiz'));
+                    onError(err || new Error('QR oturum token takası başarısız'));
                 }
             });
         });

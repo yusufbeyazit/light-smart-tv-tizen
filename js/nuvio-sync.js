@@ -214,6 +214,172 @@
         });
     }
 
+    function channelToLibraryKey(channel) {
+        if (!channel) return null;
+        if (channel.addonMetaId) {
+            return {
+                content_id: String(channel.addonMetaId),
+                content_type: String(channel.addonType || 'tv')
+            };
+        }
+        return {
+            content_id: 'lighttv:' + String(channel.id || channel.name || ''),
+            content_type: 'tv'
+        };
+    }
+
+    function channelToLibraryItem(channel) {
+        var key = channelToLibraryKey(channel);
+        if (!key || !key.content_id) return null;
+        var baseUrl = null;
+        if (channel.addonManifestUrl) {
+            baseUrl = String(channel.addonManifestUrl).replace(/\/manifest\.json(\?.*)?$/i, '');
+        }
+        return {
+            content_id: key.content_id,
+            content_type: key.content_type,
+            name: channel.name || key.content_id,
+            poster: channel.logo || null,
+            poster_shape: 'POSTER',
+            addon_base_url: baseUrl,
+            description: channel.description || ((channel.group || 'Canlı TV') + ' · light TV'),
+            genres: channel.group ? [channel.group] : ['Live TV'],
+            added_at: NL.util.now()
+        };
+    }
+
+    function normalizeLibraryRows(rows) {
+        var list = [];
+        if (Array.isArray(rows)) list = rows;
+        else if (rows && Array.isArray(rows.items)) list = rows.items;
+        else if (rows && Array.isArray(rows.library)) list = rows.library;
+
+        var out = [];
+        var seen = {};
+        for (var i = 0; i < list.length; i++) {
+            var r = list[i];
+            if (!r || !r.content_id) continue;
+            var cid = String(r.content_id);
+            var ctype = String(r.content_type || 'tv');
+            var lcType = ctype.toLowerCase();
+            // Skip movie/series entries to keep Tizen 3.0 localStorage compact
+            if ((lcType === 'movie' || lcType === 'series') && cid.indexOf('lighttv:') !== 0) {
+                continue;
+            }
+            var k = ctype + '||' + cid;
+            if (seen[k]) continue;
+            seen[k] = true;
+            out.push({
+                content_id: cid,
+                content_type: ctype,
+                name: r.name || '',
+                poster: r.poster || null,
+                addon_base_url: r.addon_base_url || null,
+                added_at: Number(r.added_at || 0)
+            });
+        }
+        return out;
+    }
+
+    function updateCachedLibraryItem(item, remove) {
+        var list = NL.storage.get(NL.CONFIG.KEYS.NUVIO_LIBRARY, []);
+        var filtered = [];
+        for (var i = 0; i < list.length; i++) {
+            var cur = list[i];
+            if (!cur) continue;
+            if (String(cur.content_id) === String(item.content_id) &&
+                String(cur.content_type || 'tv') === String(item.content_type || 'tv')) {
+                continue;
+            }
+            filtered.push(cur);
+        }
+        if (!remove) {
+            filtered.unshift({
+                content_id: String(item.content_id),
+                content_type: String(item.content_type || 'tv'),
+                name: item.name || '',
+                poster: item.poster || null,
+                addon_base_url: item.addon_base_url || null,
+                added_at: Number(item.added_at || NL.util.now())
+            });
+        }
+        NL.storage.set(NL.CONFIG.KEYS.NUVIO_LIBRARY, filtered);
+    }
+
+    // Pull library snapshot (TV/Live entries only): sync_pull_library RPC -> library_items table
+    function pullLibrary(profileId, callback) {
+        var pid = parseInt(profileId || getActiveProfileId(), 10);
+        var effProfileId = (!isNaN(pid) && pid > 0) ? pid : 1;
+        NL.auth.ensureValidSession(function (authErr) {
+            if (authErr) return callback && callback(authErr, []);
+            NL.auth.rpc('sync_pull_library', {
+                p_profile_id: effProfileId,
+                p_limit: 500,
+                p_offset: 0
+            }, true, function (err, data) {
+                if (!err && data) {
+                    var items = normalizeLibraryRows(data);
+                    NL.storage.set(NL.CONFIG.KEYS.NUVIO_LIBRARY, items);
+                    return callback && callback(null, items);
+                }
+                NL.auth.getEffectiveUserId(function (uErr, ownerId) {
+                    if (uErr || !ownerId) return callback && callback(err || uErr, []);
+                    var q = 'user_id=eq.' + encodeURIComponent(ownerId) +
+                        '&profile_id=eq.' + effProfileId +
+                        '&select=content_id,content_type,name,poster,addon_base_url,added_at&order=added_at.desc&limit=500';
+                    NL.auth.selectTable('library_items', q, true, function (tErr, rows) {
+                        if (!tErr && Array.isArray(rows)) {
+                            var fallbackItems = normalizeLibraryRows(rows);
+                            NL.storage.set(NL.CONFIG.KEYS.NUVIO_LIBRARY, fallbackItems);
+                            return callback && callback(null, fallbackItems);
+                        }
+                        if (callback) callback(tErr || err, []);
+                    });
+                });
+            });
+        });
+    }
+
+    // Incremental upsert of a single favorite channel (never overwrites movies/series)
+    function pushLibraryFavorite(channel, callback) {
+        var item = channelToLibraryItem(channel);
+        if (!item || !NL.auth.isAuthenticated()) {
+            if (callback) callback(null, false);
+            return;
+        }
+        NL.auth.ensureValidSession(function (authErr) {
+            if (authErr) return callback && callback(authErr, false);
+            NL.auth.rpc('sync_push_library_items', {
+                p_profile_id: getActiveProfileId(),
+                p_origin_client_id: NL.storage.getDeviceId(),
+                p_items: [item]
+            }, true, function (err, res) {
+                if (!err) updateCachedLibraryItem(item, false);
+                if (callback) callback(err, !err ? res : false);
+            });
+        });
+    }
+
+    // Selective delete of a single unfavorited channel from Nuvio library
+    function deleteLibraryFavorite(channel, callback) {
+        var key = channelToLibraryKey(channel);
+        if (!key || !NL.auth.isAuthenticated()) {
+            if (callback) callback(null, false);
+            return;
+        }
+        NL.auth.ensureValidSession(function (authErr) {
+            if (authErr) return callback && callback(authErr, false);
+            NL.auth.rpc('sync_delete_library_items', {
+                p_profile_id: getActiveProfileId(),
+                p_origin_client_id: NL.storage.getDeviceId(),
+                p_items: [key]
+            }, true, function (err, res) {
+                if (!err) updateCachedLibraryItem(key, true);
+                if (callback) callback(err, !err ? res : false);
+            });
+        });
+    }
+
     function syncAll(callback) {
         pullProfiles(function (pErr, profiles) {
             var activeId = getActiveProfileId();
@@ -227,10 +393,14 @@
                 activeId = activeObj.id;
             }
             pullAddons(activeId, function (aErr, addons) {
-                callback(aErr || pErr, {
-                    profiles: profiles || [],
-                    activeProfileId: activeId,
-                    addons: addons || []
+                pullLibrary(activeId, function (lErr, libraryItems) {
+                    callback(aErr || pErr, {
+                        profiles: profiles || [],
+                        activeProfileId: activeId,
+                        addons: addons || [],
+                        library: libraryItems || [],
+                        libraryError: lErr || null
+                    });
                 });
             });
         });
@@ -243,6 +413,11 @@
         pullProfiles: pullProfiles,
         pullAddons: pullAddons,
         pushAddons: pushAddons,
+        channelToLibraryKey: channelToLibraryKey,
+        channelToLibraryItem: channelToLibraryItem,
+        pullLibrary: pullLibrary,
+        pushLibraryFavorite: pushLibraryFavorite,
+        deleteLibraryFavorite: deleteLibraryFavorite,
         syncAll: syncAll
     };
 })(window);

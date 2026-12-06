@@ -95,6 +95,7 @@
             var defaults = {
                 autoPlayLast: true,
                 aspectMode: 'letterbox', // letterbox | fill | original
+                bufferMode: 'balanced',  // balanced | fast | stable | system
                 showDemoWhenEmpty: true,
                 groupDuplicateStreams: true,
                 preferredFormat: 'm3u8'

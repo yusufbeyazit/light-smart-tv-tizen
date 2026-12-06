@@ -7,8 +7,8 @@
     var NL = global.NuvioLive = global.NuvioLive || {};
 
     NL.CONFIG = {
-        APP_NAME: 'Light Smart TV',
-        APP_VERSION: '1.2.0',
+        APP_NAME: 'light TV',
+        APP_VERSION: '1.3.0',
         PLATFORM: 'tizen-3.0',
 
         // Official Nuvio Backend settings (from NuvioTVSmart local.properties)
@@ -43,12 +43,67 @@
         AVPLAY_BUFFER_WATCHDOG_MS: 16000,
         AVPLAY_STALL_WATCHDOG_MS: 14000,
 
+        // User-selectable AVPlay buffering modes (Settings -> Tamponlama Turu)
+        BUFFER_MODES: {
+            balanced: {
+                id: 'balanced',
+                label: 'DENGELİ (4/6sn)',
+                desc: '4sn açılış / 6sn devam; donma olursa otomatik 6/10sn kararlı tampona geçer',
+                playSec: 4,
+                resumeSec: 6,
+                safePlaySec: 6,
+                safeResumeSec: 10,
+                timeoutSec: 15,
+                autoEscalate: true,
+                useSystemDefault: false
+            },
+            fast: {
+                id: 'fast',
+                label: 'HIZLI (2/3sn)',
+                desc: '2sn açılış / 3sn devam; en hızlı kanal geçişi ve düşük gecikme',
+                playSec: 2,
+                resumeSec: 3,
+                safePlaySec: 4,
+                safeResumeSec: 6,
+                timeoutSec: 12,
+                autoEscalate: false,
+                useSystemDefault: false
+            },
+            stable: {
+                id: 'stable',
+                label: 'KARARLI (6/10sn)',
+                desc: '6sn açılış / 10sn devam; dalgalı yayınlarda en yüksek kararlılık',
+                playSec: 6,
+                resumeSec: 10,
+                safePlaySec: 6,
+                safeResumeSec: 10,
+                timeoutSec: 20,
+                autoEscalate: false,
+                useSystemDefault: false
+            },
+            system: {
+                id: 'system',
+                label: 'TV VARSAYILANI',
+                desc: 'Tizen AVPlay kendi doğal tampon yönetimini kullanır',
+                playSec: 0,
+                resumeSec: 0,
+                safePlaySec: 0,
+                safeResumeSec: 0,
+                timeoutSec: 15,
+                autoEscalate: false,
+                useSystemDefault: true
+            }
+        },
+        BUFFER_MODE_ORDER: ['balanced', 'fast', 'stable', 'system'],
+
         // Storage keys
         KEYS: {
             BACKEND_CFG: 'nl_backend_cfg_v1',
             AUTH_SESSION: 'nl_auth_session_v1',
             ACTIVE_PROFILE: 'nl_active_profile_v1',
             NUVIO_ADDONS: 'nl_nuvio_addons_v1',
+            NUVIO_LIBRARY: 'nl_nuvio_library_v1',
+            NUVIO_SYNCED_FAVS: 'nl_nuvio_synced_favs_v1',
             CUSTOM_ADDONS: 'nl_custom_addons_v1',
             M3U_SOURCES: 'nl_m3u_sources_v1',
             XTREAM_SOURCES: 'nl_xtream_sources_v1',
@@ -105,14 +160,14 @@
             {
                 id: 'demo_trtspor2',
                 number: 4,
-                name: 'TRT Spor Yildiz',
+                name: 'TRT Spor Yıldız',
                 group: 'Spor (Demo)',
                 logo: '',
                 tvgId: 'TRTSporYildiz.tr',
                 sourceName: 'Demo FTA',
                 sourceType: 'demo',
                 streams: [
-                    { title: 'TRT Spor Yildiz HLS', url: 'https://tv-trtspor2.medya.trt.com.tr/master.m3u8', quality: 'HD', source: 'TRT Official' }
+                    { title: 'TRT Spor Yıldız HLS', url: 'https://tv-trtspor2.medya.trt.com.tr/master.m3u8', quality: 'HD', source: 'TRT Official' }
                 ]
             },
             {
@@ -132,7 +187,7 @@
                 id: 'demo_trt2',
                 number: 6,
                 name: 'TRT 2 HD',
-                group: 'Kultur & Sanat (Demo)',
+                group: 'Kültür & Sanat (Demo)',
                 logo: '',
                 tvgId: 'TRT2.tr',
                 sourceName: 'Demo FTA',
@@ -144,14 +199,14 @@
             {
                 id: 'demo_trtcocuk',
                 number: 7,
-                name: 'TRT Cocuk HD',
-                group: 'Cocuk (Demo)',
+                name: 'TRT Çocuk HD',
+                group: 'Çocuk (Demo)',
                 logo: '',
                 tvgId: 'TRTCocuk.tr',
                 sourceName: 'Demo FTA',
                 sourceType: 'demo',
                 streams: [
-                    { title: 'TRT Cocuk HLS', url: 'https://tv-trtcocuk.medya.trt.com.tr/master.m3u8', quality: 'HD', source: 'TRT Official' }
+                    { title: 'TRT Çocuk HLS', url: 'https://tv-trtcocuk.medya.trt.com.tr/master.m3u8', quality: 'HD', source: 'TRT Official' }
                 ]
             },
             {

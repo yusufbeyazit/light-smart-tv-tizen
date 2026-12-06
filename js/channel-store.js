@@ -81,6 +81,75 @@
         return out;
     }
 
+    function markFavoriteSynced(channelId, isSynced) {
+        if (!channelId) return;
+        var list = NL.storage.get(NL.CONFIG.KEYS.NUVIO_SYNCED_FAVS, []);
+        var idx = list.indexOf(channelId);
+        if (isSynced && idx === -1) {
+            list.push(channelId);
+        } else if (!isSynced && idx !== -1) {
+            list.splice(idx, 1);
+        }
+        NL.storage.set(NL.CONFIG.KEYS.NUVIO_SYNCED_FAVS, list);
+    }
+
+    function applyCloudLibraryFavorites(cloudItems) {
+        if (!NL.auth || !NL.auth.isAuthenticated() || !NL.sync || !NL.sync.channelToLibraryKey) {
+            return { added: 0, removed: 0 };
+        }
+        var items = Array.isArray(cloudItems) ? cloudItems : NL.storage.get(NL.CONFIG.KEYS.NUVIO_LIBRARY, []);
+        if (!Array.isArray(items)) return { added: 0, removed: 0 };
+
+        var byTypeAndId = {};
+        var byIdOnly = {};
+        var i;
+        for (i = 0; i < items.length; i++) {
+            var it = items[i];
+            if (!it || !it.content_id) continue;
+            var cid = String(it.content_id);
+            var ctype = String(it.content_type || 'tv');
+            byTypeAndId[ctype + '||' + cid] = true;
+            byIdOnly[cid] = true;
+        }
+
+        var prevSynced = NL.storage.get(NL.CONFIG.KEYS.NUVIO_SYNCED_FAVS, []);
+        var prevSyncedMap = {};
+        for (i = 0; i < prevSynced.length; i++) {
+            prevSyncedMap[prevSynced[i]] = true;
+        }
+
+        var nextSynced = [];
+        var added = 0;
+        var removed = 0;
+        for (i = 0; i < state.allChannels.length; i++) {
+            var ch = state.allChannels[i];
+            var key = NL.sync.channelToLibraryKey(ch);
+            if (!key) continue;
+            var inCloud = !!(byTypeAndId[key.content_type + '||' + key.content_id] || byIdOnly[key.content_id]);
+            if (inCloud) {
+                nextSynced.push(ch.id);
+                if (!isFavorite(ch.id)) {
+                    state.favorites.push(ch.id);
+                    added++;
+                }
+            } else if (prevSyncedMap[ch.id] && isFavorite(ch.id)) {
+                var fIdx = state.favorites.indexOf(ch.id);
+                if (fIdx !== -1) {
+                    state.favorites.splice(fIdx, 1);
+                    removed++;
+                }
+            }
+        }
+
+        NL.storage.set(NL.CONFIG.KEYS.NUVIO_SYNCED_FAVS, nextSynced);
+        if (added > 0 || removed > 0) {
+            NL.storage.set(NL.CONFIG.KEYS.FAVORITES, state.favorites);
+            rebuildSpecialCategories();
+            emit('favorites', { synced: true, added: added, removed: removed });
+        }
+        return { added: added, removed: removed };
+    }
+
     function rebuildSpecialCategories() {
         var favs = getFavoriteChannels();
         var recs = getRecentChannels();
@@ -151,8 +220,8 @@
 
         var categories = [
             { id: '__favorites__', name: 'Favoriler', icon: '★', count: 0, special: true },
-            { id: '__recents__',   name: 'Son Izlenenler', icon: '⏱', count: 0, special: true },
-            { id: '__all__',       name: 'Tum Kanallar', icon: '⚡', count: merged.length, special: true }
+            { id: '__recents__',   name: 'Son İzlenenler', icon: '⏱', count: 0, special: true },
+            { id: '__all__',       name: 'Tüm Kanallar', icon: '⚡', count: merged.length, special: true }
         ];
 
         for (i = 0; i < catOrder.length; i++) {
@@ -169,6 +238,12 @@
 
         state.categories = categories;
         rebuildSpecialCategories();
+        if (NL.auth && NL.auth.isAuthenticated()) {
+            var cachedLib = NL.storage.get(NL.CONFIG.KEYS.NUVIO_LIBRARY, []);
+            if (cachedLib && cachedLib.length > 0) {
+                applyCloudLibraryFavorites(cachedLib);
+            }
+        }
         emit('channels', { count: merged.length });
     }
 
@@ -303,7 +378,7 @@
         var done = 0;
         function finishJob() {
             done++;
-            if (onStatus) onStatus('Kaynaklar yukleniyor (' + done + '/' + totalJobs + ')...');
+            if (onStatus) onStatus('Kaynaklar yükleniyor (' + done + '/' + totalJobs + ')...');
             if (done >= totalJobs) {
                 if (collected.length === 0 && NL.storage.getPrefs().showDemoWhenEmpty) {
                     collected = NL.CONFIG.DEMO_CHANNELS.slice();
@@ -423,6 +498,8 @@
         },
         isFavorite: isFavorite,
         toggleFavorite: toggleFavorite,
+        markFavoriteSynced: markFavoriteSynced,
+        applyCloudLibraryFavorites: applyCloudLibraryFavorites,
         recordRecent: recordRecent,
         getFavoriteChannels: getFavoriteChannels,
         getRecentChannels: getRecentChannels,

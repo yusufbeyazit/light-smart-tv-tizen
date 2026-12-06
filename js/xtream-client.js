@@ -25,7 +25,7 @@
     function testConnection(src, callback) {
         NL.http.getJson(apiUrl(src), {}, function (err, data) {
             if (err || !data || !data.user_info || String(data.user_info.auth) === '0') {
-                return callback(err || new Error('Xtream girisi dogrulanamadi'), null);
+                return callback(err || new Error('Xtream girişi doğrulanamadı'), null);
             }
             callback(null, data.user_info);
         }, 12000);
@@ -41,7 +41,7 @@
             }
             NL.http.getJson(apiUrl(src, 'get_live_streams'), {}, function (sErr, streams) {
                 if (sErr || !Array.isArray(streams)) {
-                    return callback(sErr || new Error('Xtream canli kanallar alinamadi'), []);
+                    return callback(sErr || new Error('Xtream canlı kanallar alınamadı'), []);
                 }
                 var label = src.name || 'Xtream TV';
                 var list = [];
@@ -63,8 +63,8 @@
                         sourceName: label,
                         sourceType: 'xtream',
                         streams: [
-                            { title: (st.name || 'Yayin') + ' (HLS .m3u8)', url: hlsUrl, quality: 'HLS', source: label },
-                            { title: (st.name || 'Yayin') + ' (MPEG-TS .ts)', url: tsUrl, quality: 'TS', source: label }
+                            { title: (st.name || 'Yayın') + ' (HLS .m3u8)', url: hlsUrl, quality: 'HLS', source: label },
+                            { title: (st.name || 'Yayın') + ' (MPEG-TS .ts)', url: tsUrl, quality: 'TS', source: label }
                         ]
                     });
                 }
